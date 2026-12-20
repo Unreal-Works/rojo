@@ -157,6 +157,12 @@ impl FsSnapshot {
         list
     }
 
+    /// Returns the map of files to write along with their serialized bytes.
+    #[inline]
+    pub(super) fn added_files_with_contents(&self) -> &HashMap<PathBuf, Vec<u8>> {
+        &self.added_files
+    }
+
     /// Returns a list of file paths that would be added by this `FsSnapshot`
     #[inline]
     pub fn added_files(&self) -> Vec<&Path> {

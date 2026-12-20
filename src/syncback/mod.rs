@@ -1,6 +1,7 @@
 mod file_names;
 mod fs_snapshot;
 mod hash;
+mod live;
 mod property_filter;
 mod ref_properties;
 mod snapshot;
@@ -31,6 +32,7 @@ use crate::{
 pub use file_names::{extension_for_middleware, name_for_inst, validate_file_name};
 pub use fs_snapshot::FsSnapshot;
 pub use hash::*;
+pub use live::{syncback_live_instance, syncback_live_remove, LiveRemoveRequest, LiveSyncbackRequest};
 pub use property_filter::{filter_properties, filter_properties_preallocated};
 pub use snapshot::{SyncbackData, SyncbackSnapshot};
 

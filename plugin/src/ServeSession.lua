@@ -86,7 +86,7 @@ function ServeSession.new(options)
 	local instanceMap = InstanceMap.new(onInstanceChanged)
 	local changeBatcher = ChangeBatcher.new(instanceMap, onChangesFlushed)
 	local reconciler = Reconciler.new(instanceMap)
-	local eviSyncback = EviSyncback.new(options.apiContext)
+	local eviSyncback = EviSyncback.new(options.apiContext, instanceMap)
 
 	local connections = {
 		-- Supports the 'Open Script in External Editor' functionality
@@ -296,7 +296,7 @@ function ServeSession:start()
 				self:__applyGameAndPlaceId(serverInfo)
 				self:__setStatus(Status.Connected, serverInfo.projectName)
 
-				if Settings:get("eviWorkspaceSyncback") or serverInfo.eviSyncback then
+				if Settings:get("eviSyncback") or serverInfo.eviSyncback then
 					self.__eviSyncback:start()
 				end
 
@@ -538,6 +538,7 @@ function ServeSession:__applyPatch(patch)
 		local addedIdList = PatchSet.addedIdList(unappliedPatch)
 		local updatedIdList = PatchSet.updatedIdList(unappliedPatch)
 
+		self.__eviSyncback:beginSuppressed()
 		Log.debug("ServeSession:__replaceInstances(unappliedPatch.added)")
 		Timer.start("ServeSession:__replaceInstances(unappliedPatch.added)")
 		local addSuccess, unappliedAddedRefs = self:__replaceInstances(addedIdList)
@@ -547,6 +548,7 @@ function ServeSession:__applyPatch(patch)
 		Timer.start("ServeSession:__replaceInstances(unappliedPatch.updated)")
 		local updateSuccess, unappliedUpdateRefs = self:__replaceInstances(updatedIdList)
 		Timer.stop()
+		self.__eviSyncback:endSuppressed()
 
 		-- Update the unapplied patch to reflect which Instances were replaced successfully
 		if addSuccess then
@@ -565,6 +567,8 @@ function ServeSession:__applyPatch(patch)
 			PatchSet.humanSummary(self.__instanceMap, unappliedPatch)
 		)
 	end
+
+	self.__eviSyncback:refreshTracked()
 
 	Timer.start("postcommitCallbacks")
 	-- Postcommit callbacks can be called with spawn since regardless of firing order, they are

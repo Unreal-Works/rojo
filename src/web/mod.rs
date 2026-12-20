@@ -28,14 +28,15 @@ use tokio::runtime::Runtime;
 
 use crate::serve_session::ServeSession;
 
-/// Callback invoked for evi custom routes such as `/evi/syncback/model`.
+/// Callback invoked for evi custom routes such as `/evi/syncback/instance`.
 /// Returns an HTTP status code and msgpack response body when handled.
-pub type EviHandler = Arc<dyn Fn(&str, &[u8]) -> Option<(u16, Vec<u8>)> + Send + Sync>;
+pub type EviHandler =
+    Arc<dyn Fn(&ServeSession, &str, &[u8]) -> Option<(u16, Vec<u8>)> + Send + Sync>;
 
 /// Optional hooks registered by evi when embedding Rojo's live server directly.
 #[derive(Clone, Default)]
 pub struct EviHook {
-    pub workspace_syncback: bool,
+    pub syncback: bool,
     pub handler: Option<EviHandler>,
 }
 
@@ -105,7 +106,9 @@ impl LiveServer {
                                 let bytes = body::to_bytes(req.into_body())
                                     .await
                                     .unwrap_or_default();
-                                if let Some((status, payload)) = handler(&path, &bytes) {
+                                if let Some((status, payload)) =
+                                    handler(&serve_session, &path, &bytes)
+                                {
                                     let status = StatusCode::from_u16(status)
                                         .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
                                     Response::builder()
@@ -130,13 +133,7 @@ impl LiveServer {
 
                         if req.uri().path().starts_with("/api") {
                             Ok::<_, Infallible>(
-                                api::call(
-                                    serve_session,
-                                    remote_addr,
-                                    req,
-                                    evi_hook.workspace_syncback,
-                                )
-                                .await,
+                                api::call(serve_session, remote_addr, req, evi_hook.syncback).await,
                             )
                         } else {
                             Ok::<_, Infallible>(ui::call(serve_session, req).await)

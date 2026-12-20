@@ -37,6 +37,9 @@ pub use snapshot::{
     RojoDescendants, RojoTree,
 };
 pub use snapshot_middleware::{snapshot_from_vfs, Middleware, ScriptType};
-pub use syncback::{syncback_loop, FsSnapshot, SyncbackData, SyncbackSnapshot};
+pub use syncback::{
+    syncback_live_instance, syncback_live_remove, syncback_loop, FsSnapshot, LiveRemoveRequest,
+    LiveSyncbackRequest, SyncbackData, SyncbackSnapshot,
+};
 pub use web::interface as web_api;
 pub use web::{EviHandler, EviHook, LiveServer};

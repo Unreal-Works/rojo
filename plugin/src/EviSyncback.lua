@@ -11,31 +11,76 @@ local IGNORED_CLASSES = {
 	Terrain = true,
 }
 
+local CONTAINER_CLASSES = {
+	Folder = true,
+	Configuration = true,
+	StarterPlayerScripts = true,
+	StarterCharacterScripts = true,
+}
+
 local function shouldTrackInstance(instance)
+	if instance == game then
+		return false
+	end
 	if IGNORED_CLASSES[instance.ClassName] then
 		return false
 	end
-
-	-- Allow developers to opt individual workspace children out of syncback.
+	-- Allow developers to opt individual instances out of syncback.
 	if instance:GetAttribute("EviSync") == false then
 		return false
 	end
-
 	return true
+end
+
+local function isContainer(instance)
+	if instance == game then
+		return true
+	end
+	if CONTAINER_CLASSES[instance.ClassName] then
+		return true
+	end
+	if instance:IsA("LuaSourceContainer") then
+		return true
+	end
+	if instance.Parent == game then
+		local ok, service = pcall(game.GetService, game, instance.ClassName)
+		if ok and service == instance then
+			return true
+		end
+	end
+	return false
+end
+
+local function resolveSyncUnit(instance)
+	local current = instance
+	while current.Parent ~= nil and current.Parent ~= game and not isContainer(current.Parent) do
+		current = current.Parent
+	end
+	return current
+end
+
+local function buildParentPath(instance)
+	local path = {}
+	local current = instance.Parent
+	while current ~= nil and current ~= game do
+		table.insert(path, 1, current.Name)
+		current = current.Parent
+	end
+	return path
 end
 
 local EviSyncback = {}
 EviSyncback.__index = EviSyncback
 
-function EviSyncback.new(apiContext)
+function EviSyncback.new(apiContext, instanceMap)
 	local self = {
 		__apiContext = apiContext,
+		__instanceMap = instanceMap,
 		__running = false,
 		__pausedDepth = 0,
 		__connections = {},
-		__childConnections = {},
-		__descendantConnections = {},
 		__trackedNames = {},
+		__pendingOldNames = {},
 		__dirtyTimers = {},
 	}
 
@@ -48,35 +93,21 @@ function EviSyncback:start()
 	end
 	self.__running = true
 
-	Log.info("Starting evi Workspace syncback watcher")
+	Log.info("Starting evi DataModel syncback watcher")
+	self:refreshTracked()
+end
 
-	for _, child in workspace:GetChildren() do
-		self:__trackChild(child)
+-- Pick up any instances currently known to Rojo's instanceMap as well as their descendants.
+function EviSyncback:refreshTracked()
+	if not self.__running then
+		return
 	end
 
-	table.insert(
-		self.__connections,
-		workspace.ChildAdded:Connect(function(child)
-			self:__trackChild(child)
-			self:__scheduleSync(child)
-		end)
-	)
-
-	table.insert(
-		self.__connections,
-		workspace.ChildRemoved:Connect(function(child)
-			self:__untrackChild(child)
-			if self:__canSync() then
-				local lastName = self.__trackedNames[child] or child.Name
-				self.__trackedNames[child] = nil
-				self.__apiContext:eviRemoveModel(lastName):catch(function(err)
-					Log.warn("Failed to remove synced workspace model {}: {}", lastName, err)
-				end)
-			else
-				self.__trackedNames[child] = nil
-			end
-		end)
-	)
+	for instance in pairs(self.__instanceMap.fromInstances) do
+		if shouldTrackInstance(instance) then
+			self:__trackSubtree(instance)
+		end
+	end
 end
 
 function EviSyncback:stop()
@@ -89,25 +120,15 @@ function EviSyncback:stop()
 		task.cancel(thread)
 	end
 	table.clear(self.__dirtyTimers)
-
-	for _, connection in ipairs(self.__connections) do
-		connection:Disconnect()
-	end
-	table.clear(self.__connections)
-
-	for instance, list in pairs(self.__descendantConnections) do
-		for _, connection in ipairs(list) do
-			connection:Disconnect()
-		end
-		self.__descendantConnections[instance] = nil
-	end
-	for instance, list in pairs(self.__childConnections) do
-		for _, connection in ipairs(list) do
-			connection:Disconnect()
-		end
-		self.__childConnections[instance] = nil
-	end
+	table.clear(self.__pendingOldNames)
 	table.clear(self.__trackedNames)
+
+	for instance, list in pairs(self.__connections) do
+		for _, connection in ipairs(list) do
+			connection:Disconnect()
+		end
+		self.__connections[instance] = nil
+	end
 end
 
 -- Pause event handling while Rojo applies incoming patches to avoid echoing them back.
@@ -134,134 +155,164 @@ function EviSyncback:__canSync()
 	return true
 end
 
-function EviSyncback:__trackChild(child)
-	if self.__childConnections[child] ~= nil then
+function EviSyncback:__trackSubtree(root)
+	self:__trackInstance(root)
+	for _, descendant in root:GetDescendants() do
+		self:__trackInstance(descendant)
+	end
+end
+
+function EviSyncback:__trackInstance(instance)
+	if self.__connections[instance] ~= nil then
 		return
 	end
-	if not shouldTrackInstance(child) then
+	if not shouldTrackInstance(instance) then
 		return
 	end
 
-	self.__trackedNames[child] = child.Name
+	self.__trackedNames[instance] = instance.Name
 
 	local conns = {
-		child:GetPropertyChangedSignal("Name"):Connect(function()
-			local oldName = self.__trackedNames[child]
-			local newName = child.Name
-			self.__trackedNames[child] = newName
+		instance:GetPropertyChangedSignal("Name"):Connect(function()
+			local oldName = self.__trackedNames[instance]
+			local newName = instance.Name
+			self.__trackedNames[instance] = newName
 
-			if self:__canSync() and oldName ~= nil and oldName ~= newName then
-				self.__apiContext:eviRemoveModel(oldName):catch(function(err)
-					Log.warn("Failed to remove renamed workspace model {}: {}", oldName, err)
-				end)
+			local unit = resolveSyncUnit(instance)
+			if unit == instance and oldName ~= nil and oldName ~= newName then
+				if self.__pendingOldNames[unit] == nil then
+					self.__pendingOldNames[unit] = oldName
+				end
 			end
-			self:__scheduleSync(child)
+			self:__scheduleSync(unit)
 		end),
-		child.Changed:Connect(function()
-			self:__scheduleSync(child)
+		instance.Changed:Connect(function(property)
+			if property == "Name" or property == "Parent" then
+				return
+			end
+			self:__scheduleSync(resolveSyncUnit(instance))
 		end),
-		child.DescendantAdded:Connect(function(descendant)
-			self:__trackDescendant(child, descendant)
-			self:__scheduleSync(child)
+		instance.AttributeChanged:Connect(function()
+			self:__scheduleSync(resolveSyncUnit(instance))
 		end),
-		child.DescendantRemoving:Connect(function(descendant)
-			self:__untrackDescendant(descendant)
-			self:__scheduleSync(child)
+		instance.ChildAdded:Connect(function(child)
+			if not shouldTrackInstance(child) then
+				return
+			end
+			self:__trackSubtree(child)
+			if isContainer(instance) then
+				self:__scheduleSync(resolveSyncUnit(child))
+			else
+				self:__scheduleSync(resolveSyncUnit(instance))
+			end
 		end),
-		child.AttributeChanged:Connect(function()
-			self:__scheduleSync(child)
+		instance.ChildRemoved:Connect(function(child)
+			local lastName = self.__trackedNames[child] or child.Name
+			local childId = self.__instanceMap.fromInstances[child]
+			self:__untrackSubtree(child)
+
+			if not self:__canSync() then
+				return
+			end
+
+			if isContainer(instance) then
+				local parentId = self.__instanceMap.fromInstances[instance]
+				local parentPath = buildParentPath(instance)
+				table.insert(parentPath, instance.Name)
+				self.__apiContext:eviRemoveInstance({
+					instanceId = childId,
+					parentId = parentId,
+					parentPath = parentPath,
+					name = lastName,
+				}):catch(function(err)
+					Log.warn("Failed to remove synced instance {}: {}", lastName, err)
+				end)
+			else
+				self:__scheduleSync(resolveSyncUnit(instance))
+			end
 		end),
 	}
 
-	self.__childConnections[child] = conns
-
-	for _, descendant in child:GetDescendants() do
-		self:__trackDescendant(child, descendant)
-	end
+	self.__connections[instance] = conns
 end
 
-function EviSyncback:__trackDescendant(rootChild, descendant)
-	if self.__descendantConnections[descendant] ~= nil then
-		return
+function EviSyncback:__untrackSubtree(instance)
+	for _, descendant in instance:GetDescendants() do
+		self:__untrackInstance(descendant)
 	end
-
-	self.__descendantConnections[descendant] = {
-		descendant.Changed:Connect(function()
-			self:__scheduleSync(rootChild)
-		end),
-		descendant.AttributeChanged:Connect(function()
-			self:__scheduleSync(rootChild)
-		end),
-	}
+	self:__untrackInstance(instance)
 end
 
-function EviSyncback:__untrackDescendant(descendant)
-	local conns = self.__descendantConnections[descendant]
-	if conns ~= nil then
-		for _, connection in ipairs(conns) do
-			connection:Disconnect()
-		end
-		self.__descendantConnections[descendant] = nil
-	end
-end
-
-function EviSyncback:__untrackChild(child)
-	local pending = self.__dirtyTimers[child]
+function EviSyncback:__untrackInstance(instance)
+	local pending = self.__dirtyTimers[instance]
 	if pending ~= nil then
 		task.cancel(pending)
-		self.__dirtyTimers[child] = nil
+		self.__dirtyTimers[instance] = nil
 	end
+	self.__pendingOldNames[instance] = nil
+	self.__trackedNames[instance] = nil
 
-	for _, descendant in child:GetDescendants() do
-		self:__untrackDescendant(descendant)
-	end
-
-	local conns = self.__childConnections[child]
+	local conns = self.__connections[instance]
 	if conns ~= nil then
 		for _, connection in ipairs(conns) do
 			connection:Disconnect()
 		end
-		self.__childConnections[child] = nil
+		self.__connections[instance] = nil
 	end
 end
 
-function EviSyncback:__scheduleSync(child)
+function EviSyncback:__scheduleSync(unit)
 	if not self:__canSync() then
 		return
 	end
-	if not shouldTrackInstance(child) then
+	if unit == nil or unit == game or not shouldTrackInstance(unit) then
 		return
 	end
 
-	local existing = self.__dirtyTimers[child]
+	local existing = self.__dirtyTimers[unit]
 	if existing ~= nil then
 		task.cancel(existing)
 	end
 
-	self.__dirtyTimers[child] = task.delay(DEBOUNCE_SECONDS, function()
-		self.__dirtyTimers[child] = nil
+	self.__dirtyTimers[unit] = task.delay(DEBOUNCE_SECONDS, function()
+		self.__dirtyTimers[unit] = nil
+		local oldName = self.__pendingOldNames[unit]
+		self.__pendingOldNames[unit] = nil
+
 		if not self:__canSync() then
 			return
 		end
-		if child.Parent ~= workspace then
+		if unit.Parent == nil then
 			return
 		end
-		self:__flushChild(child)
+		self:__flushInstance(unit, oldName)
 	end)
 end
 
-function EviSyncback:__flushChild(child)
+function EviSyncback:__flushInstance(unit, oldName)
 	local ok, modelBuffer = pcall(function()
-		return SerializationService:SerializeInstancesAsync({ child })
+		return SerializationService:SerializeInstancesAsync({ unit })
 	end)
 
 	if not ok or modelBuffer == nil then
-		Log.warn("Could not serialize workspace child {}: {}", child:GetFullName(), tostring(modelBuffer))
+		Log.warn("Could not serialize instance {}: {}", unit:GetFullName(), tostring(modelBuffer))
 		return
 	end
 
-	self.__apiContext:eviSyncbackModel(child.Name, child.ClassName, modelBuffer):catch(function(err)
-		Log.warn("Failed to sync workspace child {} to evi: {}", child.Name, err)
+	local parent = unit.Parent
+	local instanceId = self.__instanceMap.fromInstances[unit]
+	local parentId = if parent ~= nil then self.__instanceMap.fromInstances[parent] else nil
+
+	self.__apiContext:eviSyncbackInstance({
+		instanceId = instanceId,
+		parentId = parentId,
+		parentPath = buildParentPath(unit),
+		name = unit.Name,
+		oldName = oldName,
+		className = unit.ClassName,
+		modelContents = modelBuffer,
+	}):catch(function(err)
+		Log.warn("Failed to sync instance {} to evi: {}", unit:GetFullName(), err)
 	end)
 end
 
