@@ -3,9 +3,9 @@ name = "rojo"
 version = "7.8.1"
 rust-version = "1.88"
 authors = [
-    "Lucien Greathouse <me@lpghatguy.com>",
-    "Micah Reid <git@dekkonot.com>",
-    "Ken Loeffler <kenloef@gmail.com>",
+  "Lucien Greathouse <me@lpghatguy.com>",
+  "Micah Reid <git@dekkonot.com>",
+  "Ken Loeffler <kenloef@gmail.com>",
 ]
 description = "Enables professional-grade development tools for Roblox developers"
 license = "MPL-2.0"
@@ -18,22 +18,6 @@ build = "build.rs"
 
 exclude = ["/test-projects/**"]
 
-[profile.dev]
-panic = "abort"
-
-[profile.release]
-panic = "abort"
-
-[features]
-default = []
-
-# Enable this feature to live-reload assets from the web UI.
-dev_live_assets = []
-
-# Run Rojo with this feature to open a Tracy session.
-# Currently uses protocol v63, last supported in Tracy 0.9.1.
-profile-with-tracy = ["profiling/profile-with-tracy"]
-
 [workspace]
 members = ["crates/*"]
 
@@ -42,11 +26,11 @@ name = "librojo"
 path = "src/lib.rs"
 
 [[bench]]
-name = "build"
 harness = false
+name = "build"
 
 [dependencies]
-memofs = { version = "0.4.0", path = "crates/memofs" }
+memofs = { path = "crates/memofs", version = "0.4.0" }
 
 # These dependencies can be uncommented when working on rbx-dom simultaneously
 # rbx_binary = { path = "../rbx-dom/rbx_binary", features = [
@@ -66,44 +50,48 @@ rbx_xml = "3.1.0"
 anyhow = "1.0.80"
 backtrace = "0.3.69"
 bincode = "1.3.3"
+clap = { version = "3.2.25", features = ["derive"] }
 crossbeam-channel = "0.5.12"
 csv = "1.3.0"
+data-encoding = "2.8.0"
 dunce = "1.0.5"
 env_logger = "0.9.3"
 fs-err = "2.11.0"
 futures = "0.3.30"
 globset = "0.4.14"
 humantime = "2.1.0"
-hyper = { version = "0.14.28", features = ["server", "tcp", "http1"] }
+hyper = { version = "0.14.28", features = ["http1", "server", "tcp"] }
 hyper-tungstenite = "0.11.0"
 jod-thread = "0.1.2"
+jsonc-parser = { version = "0.27.0", features = ["serde"] }
 log = "0.4.21"
 num_cpus = "1.16.0"
 opener = "0.5.2"
+pathdiff = "0.2.3"
+profiling = "1.0.15"
 rayon = "1.9.0"
-reqwest = { version = "0.13.5", default-features = false, features = [
+rbx_cookie = { version = "0.1.5", default-features = false }
+reqwest = {
+  version = "0.13.5",
+  default-features = false,
+  features = [
     "blocking",
     "json",
-    "rustls",
     "multipart",
-] }
+    "rustls",
+  ]
+}
 ritz = "0.1.0"
 roblox_install = "1.0.0"
-rbx_cookie = { version = "0.1.5", default-features = false }
 serde = { version = "1.0.197", features = ["derive", "rc"] }
 serde_json = "1.0.145"
-jsonc-parser = { version = "0.27.0", features = ["serde"] }
 strum = { version = "0.27", features = ["derive"] }
-toml = "0.5.11"
 termcolor = "1.4.1"
 thiserror = "1.0.57"
-tokio = { version = "1.36.0", features = ["rt", "rt-multi-thread", "macros"] }
-uuid = { version = "1.7.0", features = ["v4", "serde"] }
-clap = { version = "3.2.25", features = ["derive"] }
-profiling = "1.0.15"
+tokio = { version = "1.36.0", features = ["macros", "rt", "rt-multi-thread"] }
+toml = "0.5.11"
+uuid = { version = "1.7.0", features = ["serde", "v4"] }
 yaml-rust2 = "0.10.3"
-data-encoding = "2.8.0"
-pathdiff = "0.2.3"
 
 blake3 = "1.5.0"
 float-cmp = "0.9.0"
@@ -111,21 +99,11 @@ indexmap = { version = "2.10.0", features = ["serde"] }
 rmp-serde = "1.3.0"
 serde_bytes = "0.11.19"
 
-[build-dependencies]
-memofs = { version = "0.4.0", path = "crates/memofs" }
-
-embed-resource = "1.8.0"
-anyhow = "1.0.80"
-bincode = "1.3.3"
-fs-err = "2.11.0"
-maplit = "1.0.2"
-semver = "1.0.22"
-
 [dev-dependencies]
 rojo-insta-ext = { path = "crates/rojo-insta-ext" }
 
 criterion = "0.3.6"
-insta = { version = "1.36.1", features = ["redactions", "yaml", "json"] }
+insta = { version = "1.36.1", features = ["json", "redactions", "yaml"] }
 paste = "1.0.14"
 pretty_assertions = "1.4.0"
 serde_yaml = "0.8.26"
@@ -133,10 +111,40 @@ tempfile = "3.10.1"
 walkdir = "2.5.0"
 
 # We do not use gzip outside of tests.
-reqwest = { version = "0.13.5", default-features = false, features = [
+reqwest = {
+  version = "0.13.5",
+  default-features = false,
+  features = [
     "blocking",
-    "json",
-    "rustls",
-    "multipart",
     "gzip",
-] }
+    "json",
+    "multipart",
+    "rustls",
+  ]
+}
+
+[build-dependencies]
+memofs = { path = "crates/memofs", version = "0.4.0" }
+
+anyhow = "1.0.80"
+bincode = "1.3.3"
+embed-resource = "1.8.0"
+fs-err = "2.11.0"
+maplit = "1.0.2"
+semver = "1.0.22"
+
+[features]
+default = []
+
+# Enable this feature to live-reload assets from the web UI.
+dev_live_assets = []
+
+# Run Rojo with this feature to open a Tracy session.
+# Currently uses protocol v63, last supported in Tracy 0.9.1.
+profile-with-tracy = ["profiling/profile-with-tracy"]
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"

@@ -3,9 +3,9 @@ name = "memofs"
 description = "Virtual filesystem with configurable backends."
 version = "0.4.0"
 authors = [
-    "Lucien Greathouse <me@lpghatguy.com>",
-    "Micah Reid <git@dekkonot.com>",
-    "Ken Loeffler <kenloef@gmail.com>",
+  "Lucien Greathouse <me@lpghatguy.com>",
+  "Micah Reid <git@dekkonot.com>",
+  "Ken Loeffler <kenloef@gmail.com>",
 ]
 edition = "2018"
 readme = "README.md"
