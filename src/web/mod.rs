@@ -18,24 +18,46 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use hyper::{
+    body,
+    header::CONTENT_TYPE,
     server::{conn::AddrStream, Server},
     service::{make_service_fn, service_fn},
-    Body, Request,
+    Body, Request, Response, StatusCode,
 };
 use tokio::runtime::Runtime;
 
 use crate::serve_session::ServeSession;
+
+/// Callback invoked for evi custom routes such as `/evi/syncback/model`.
+/// Returns an HTTP status code and msgpack response body when handled.
+pub type EviHandler = Arc<dyn Fn(&str, &[u8]) -> Option<(u16, Vec<u8>)> + Send + Sync>;
+
+/// Optional hooks registered by evi when embedding Rojo's live server directly.
+#[derive(Clone, Default)]
+pub struct EviHook {
+    pub workspace_syncback: bool,
+    pub handler: Option<EviHandler>,
+}
 
 /// A user agent used for external requests sent via this module.
 const USER_AGENT: &str = concat!(env!("CARGO_PKG_NAME"), " ", env!("CARGO_PKG_VERSION"));
 
 pub struct LiveServer {
     serve_session: Arc<ServeSession>,
+    evi_hook: EviHook,
 }
 
 impl LiveServer {
     pub fn new(serve_session: Arc<ServeSession>) -> Self {
-        LiveServer { serve_session }
+        LiveServer {
+            serve_session,
+            evi_hook: EviHook::default(),
+        }
+    }
+
+    pub fn with_evi_hook(mut self, evi_hook: EviHook) -> Self {
+        self.evi_hook = evi_hook;
+        self
     }
 
     /// Starts the server on the given address, blocking until it stops.
@@ -53,16 +75,19 @@ impl LiveServer {
         on_listening: impl FnOnce(),
     ) -> anyhow::Result<()> {
         let serve_session = Arc::clone(&self.serve_session);
+        let evi_hook = self.evi_hook.clone();
         let allowed_hosts = origin::allowed_hosts(address.ip(), address.port(), &allowed_hosts);
 
         let make_service = make_service_fn(move |conn: &AddrStream| {
             let serve_session = Arc::clone(&serve_session);
+            let evi_hook = evi_hook.clone();
             let allowed_hosts = allowed_hosts.clone();
             let remote_addr = conn.remote_addr();
 
             async move {
                 let service = move |req: Request<Body>| {
                     let serve_session = Arc::clone(&serve_session);
+                    let evi_hook = evi_hook.clone();
                     let allowed_hosts = allowed_hosts.clone();
 
                     async move {
@@ -74,8 +99,45 @@ impl LiveServer {
                             return Ok::<_, Infallible>(response);
                         }
 
+                        if req.uri().path().starts_with("/evi/") {
+                            let response = if let Some(handler) = &evi_hook.handler {
+                                let path = req.uri().path().to_owned();
+                                let bytes = body::to_bytes(req.into_body())
+                                    .await
+                                    .unwrap_or_default();
+                                if let Some((status, payload)) = handler(&path, &bytes) {
+                                    let status = StatusCode::from_u16(status)
+                                        .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+                                    Response::builder()
+                                        .status(status)
+                                        .header(CONTENT_TYPE, "application/msgpack")
+                                        .body(Body::from(payload))
+                                        .unwrap()
+                                } else {
+                                    Response::builder()
+                                        .status(StatusCode::NOT_FOUND)
+                                        .body(Body::from("evi route not found"))
+                                        .unwrap()
+                                }
+                            } else {
+                                Response::builder()
+                                    .status(StatusCode::NOT_FOUND)
+                                    .body(Body::from("evi hooks are disabled"))
+                                    .unwrap()
+                            };
+                            return Ok::<_, Infallible>(response);
+                        }
+
                         if req.uri().path().starts_with("/api") {
-                            Ok::<_, Infallible>(api::call(serve_session, remote_addr, req).await)
+                            Ok::<_, Infallible>(
+                                api::call(
+                                    serve_session,
+                                    remote_addr,
+                                    req,
+                                    evi_hook.workspace_syncback,
+                                )
+                                .await,
+                            )
                         } else {
                             Ok::<_, Infallible>(ui::call(serve_session, req).await)
                         }

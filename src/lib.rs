@@ -27,8 +27,10 @@ mod web;
 
 // TODO: Work out what we should expose publicly
 
+pub use memofs;
 pub use project::*;
 pub use rojo_ref::*;
+pub use serve_session::ServeSession;
 pub use session_id::SessionId;
 pub use snapshot::{
     InstanceContext, InstanceMetadata, InstanceSnapshot, InstanceWithMeta, InstanceWithMetaMut,
@@ -37,3 +39,4 @@ pub use snapshot::{
 pub use snapshot_middleware::{snapshot_from_vfs, Middleware, ScriptType};
 pub use syncback::{syncback_loop, FsSnapshot, SyncbackData, SyncbackSnapshot};
 pub use web::interface as web_api;
+pub use web::{EviHandler, EviHook, LiveServer};

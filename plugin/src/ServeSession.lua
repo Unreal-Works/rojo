@@ -13,6 +13,7 @@ local Timer = require(script.Parent.Timer)
 
 local ChangeBatcher = require(script.Parent.ChangeBatcher)
 local encodePatchUpdate = require(script.Parent.ChangeBatcher.encodePatchUpdate)
+local EviSyncback = require(script.Parent.EviSyncback)
 local InstanceMap = require(script.Parent.InstanceMap)
 local PatchSet = require(script.Parent.PatchSet)
 local Reconciler = require(script.Parent.Reconciler)
@@ -85,6 +86,7 @@ function ServeSession.new(options)
 	local instanceMap = InstanceMap.new(onInstanceChanged)
 	local changeBatcher = ChangeBatcher.new(instanceMap, onChangesFlushed)
 	local reconciler = Reconciler.new(instanceMap)
+	local eviSyncback = EviSyncback.new(options.apiContext)
 
 	local connections = {
 		-- Supports the 'Open Script in External Editor' functionality
@@ -195,6 +197,7 @@ function ServeSession.new(options)
 		__reconciler = reconciler,
 		__instanceMap = instanceMap,
 		__changeBatcher = changeBatcher,
+		__eviSyncback = eviSyncback,
 		__statusChangedCallback = nil,
 		__connections = connections,
 		__precommitCallbacks = {},
@@ -292,6 +295,10 @@ function ServeSession:start()
 				self:setLoadingText("Starting sync loop...")
 				self:__applyGameAndPlaceId(serverInfo)
 				self:__setStatus(Status.Connected, serverInfo.projectName)
+
+				if Settings:get("eviWorkspaceSyncback") or serverInfo.eviSyncback then
+					self.__eviSyncback:start()
+				end
 
 				return self.__apiContext:connectWebSocket({
 					["messages"] = function(messagesPacket)
@@ -514,7 +521,9 @@ function ServeSession:__applyPatch(patch)
 	end
 	Timer.stop()
 
+	self.__eviSyncback:beginSuppressed()
 	local patchApplySuccess, unappliedPatch = pcall(self.__reconciler.applyPatch, self.__reconciler, patch)
+	self.__eviSyncback:endSuppressed()
 	if not patchApplySuccess then
 		if historyRecording then
 			ChangeHistoryService:FinishRecording(historyRecording, Enum.FinishRecordingOperation.Commit)
@@ -662,6 +671,7 @@ end
 function ServeSession:__stopInternal(err)
 	self:__setStatus(Status.Disconnected, err)
 	self.__apiContext:disconnect()
+	self.__eviSyncback:stop()
 	self.__instanceMap:stop()
 	self.__changeBatcher:stop()
 

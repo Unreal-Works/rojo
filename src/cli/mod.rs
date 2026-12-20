@@ -39,6 +39,24 @@ pub struct Options {
 }
 
 impl Options {
+    pub fn run_from_args<I, T>(args: I) -> anyhow::Result<()>
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<std::ffi::OsString> + Clone,
+    {
+        match Self::try_parse_from(args) {
+            Ok(options) => options.run(),
+            Err(err) => {
+                if !err.use_stderr() {
+                    print!("{err}");
+                    Ok(())
+                } else {
+                    Err(err.into())
+                }
+            }
+        }
+    }
+
     pub fn run(self) -> anyhow::Result<()> {
         match self.subcommand {
             Subcommand::Init(subcommand) => subcommand.run(),

@@ -330,4 +330,26 @@ function ApiContext:refPatch(ids: { string })
 		end)
 end
 
+function ApiContext:eviSyncbackModel(name: string, className: string, modelContents: buffer)
+	local url = ("%s/evi/syncback/model"):format(self.__baseUrl)
+	local requestBody = Http.msgpackEncode({
+		sessionId = self.__sessionId,
+		name = name,
+		className = className,
+		modelContents = modelContents,
+	})
+
+	return Http.post(url, requestBody):andThen(rejectFailedRequests):andThen(Http.Response.msgpack)
+end
+
+function ApiContext:eviRemoveModel(name: string)
+	local url = ("%s/evi/syncback/remove"):format(self.__baseUrl)
+	local requestBody = Http.msgpackEncode({
+		sessionId = self.__sessionId,
+		name = name,
+	})
+
+	return Http.post(url, requestBody):andThen(rejectFailedRequests):andThen(Http.Response.msgpack)
+end
+
 return ApiContext

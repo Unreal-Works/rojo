@@ -12,6 +12,7 @@ local Roact = require(Packages.Roact)
 local defaultSettings = {
 	openScriptsExternally = false,
 	twoWaySync = false,
+	eviWorkspaceSyncback = false,
 	autoReconnect = false,
 	showNotifications = true,
 	enableSyncFallback = true,
