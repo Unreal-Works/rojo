@@ -36,15 +36,24 @@ pub use live::{syncback_live_instance, syncback_live_remove, LiveRemoveRequest, 
 pub use property_filter::{filter_properties, filter_properties_preallocated};
 pub use snapshot::{SyncbackData, SyncbackSnapshot};
 
-/// The name of an enviroment variable to use to override the behavior of
+/// The name of an environment variable to use to override the behavior of
 /// syncback on model files.
-/// By default, syncback will use `Rbxm` for model files.
-/// If this is set to `1`, it will instead use `Rbxmx`. If it is set to `2`,
-/// it will use `JsonModel`.
+/// By default, syncback will use `Rbxmx` for model files.
+/// If this is set to `0`, it will use `Rbxm`. If it is set to `1`, it will
+/// use `Rbxmx`. If it is set to `2`, it will use `JsonModel`.
 ///
-/// This will **not** override existing `Rbxm` middleware. It will only impact
-/// new files.
+/// This will **not** override existing `Rbxm` or `Rbxmx` middleware. It will
+/// only impact new files.
 const DEBUG_MODEL_FORMAT_VAR: &str = "ROJO_SYNCBACK_DEBUG";
+
+fn default_model_middleware() -> Middleware {
+    match env::var(DEBUG_MODEL_FORMAT_VAR) {
+        Ok(value) if value == "0" => Middleware::Rbxm,
+        Ok(value) if value == "1" => Middleware::Rbxmx,
+        Ok(value) if value == "2" => Middleware::JsonModel,
+        _ => Middleware::Rbxmx,
+    }
+}
 
 /// A glob that can be used to tell if a path contains a `.git` folder.
 static GIT_IGNORE_GLOB: OnceLock<Glob> = OnceLock::new();
@@ -215,11 +224,7 @@ pub fn syncback_loop(
         let syncback = match middleware.syncback(&snapshot) {
             Ok(syncback) => syncback,
             Err(err) if middleware == Middleware::Dir => {
-                let new_middleware = match env::var(DEBUG_MODEL_FORMAT_VAR) {
-                    Ok(value) if value == "1" => Middleware::Rbxmx,
-                    Ok(value) if value == "2" => Middleware::JsonModel,
-                    _ => Middleware::Rbxm,
-                };
+                let new_middleware = default_model_middleware();
                 let file_name = snapshot
                     .path
                     .file_name()
@@ -370,11 +375,7 @@ pub fn get_best_middleware(snapshot: &SyncbackSnapshot) -> Middleware {
     }
 
     if middleware == Middleware::Rbxm {
-        middleware = match env::var(DEBUG_MODEL_FORMAT_VAR) {
-            Ok(value) if value == "1" => Middleware::Rbxmx,
-            Ok(value) if value == "2" => Middleware::JsonModel,
-            _ => Middleware::Rbxm,
-        }
+        middleware = default_model_middleware();
     }
 
     middleware
