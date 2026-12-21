@@ -19,6 +19,7 @@ local strict = require(Plugin.strict)
 local Dictionary = require(Plugin.Dictionary)
 local ServeSession = require(Plugin.ServeSession)
 local ApiContext = require(Plugin.ApiContext)
+local EviLaunch = require(Plugin.EviLaunch)
 local PatchSet = require(Plugin.PatchSet)
 local PatchTree = require(Plugin.PatchTree)
 local preloadAssets = require(Plugin.preloadAssets)
@@ -150,8 +151,23 @@ function App:init()
 			end
 		end)
 
-		self:tryAutoReconnect():andThen(function(didReconnect)
-			if not didReconnect then
+		-- A Studio launched by `evi dev` connects to that exact dev server, and
+		-- takes priority over reconnecting to whatever served this place last.
+		local launchTicket = EviLaunch.take()
+		local initialConnect
+		if launchTicket then
+			initialConnect = self:connectEviLaunch(launchTicket)
+		else
+			initialConnect = self:tryAutoReconnect()
+			self.stopWatchingEviLaunch = EviLaunch.watch(15, function(ticket)
+				if self.serveSession == nil then
+					self:connectEviLaunch(ticket)
+				end
+			end)
+		end
+
+		initialConnect:andThen(function(didConnect)
+			if not didConnect then
 				self:checkSyncReminder()
 			end
 		end)
@@ -175,6 +191,9 @@ function App:init()
 end
 
 function App:willUnmount()
+	if self.stopWatchingEviLaunch then
+		self.stopWatchingEviLaunch()
+	end
 	self:endSession()
 
 	self.waypointConnection:Disconnect()
@@ -450,6 +469,32 @@ function App:tryAutoReconnect()
 		end)
 		:catch(function()
 			Log.trace("Auto-reconnect did not find a server, not reconnecting")
+			return false
+		end)
+end
+
+function App:connectEviLaunch(ticket: EviLaunch.Ticket)
+	Log.trace("Found evi launch stamp for {}:{}, claiming dev server", ticket.host, ticket.port)
+
+	return EviLaunch.claim(ticket)
+		:andThen(function()
+			if self.serveSession ~= nil then
+				Log.trace("Already in a session, skipping evi auto-connect")
+				return false
+			end
+
+			self.setHost(ticket.host)
+			self.setPort(ticket.port)
+			self:startSession()
+			return true
+		end)
+		:catch(function(err)
+			local msg = string.format("Could not auto-connect to the evi dev server: %s", tostring(err))
+			Log.warn(msg)
+			self:addNotification({
+				text = msg,
+				timeout = 10,
+			})
 			return false
 		end)
 end

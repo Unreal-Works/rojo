@@ -1,7 +1,7 @@
 use std::{
     env,
     fs::{self, File},
-    io::BufWriter,
+    io::{BufWriter, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -160,6 +160,16 @@ fn query_windows_local_app_data() -> Option<PathBuf> {
     (!unix_path.is_empty()).then(|| PathBuf::from(unix_path))
 }
 
+fn plugin_contents() -> anyhow::Result<Vec<u8>> {
+    let session = initialize_plugin()?;
+    let tree = session.tree();
+    let root_id = tree.get_root_id();
+
+    let mut contents = Vec::new();
+    rbx_binary::to_writer(&mut contents, tree.inner(), &[root_id])?;
+    Ok(contents)
+}
+
 fn install_plugin() -> anyhow::Result<()> {
     let plugins_folder_path = locate_plugins_folder()?;
 
@@ -169,15 +179,20 @@ fn install_plugin() -> anyhow::Result<()> {
     }
 
     let plugin_path = plugins_folder_path.join(PLUGIN_FILE_NAME);
+    let contents = plugin_contents()?;
+
+    // Studio hot-reloads local plugins whenever their file changes, which drops
+    // any active sync session in every open Studio. Skip identical rewrites so
+    // repeated installs (evi installs on every `evi dev` launch) are harmless.
+    if fs::read(&plugin_path).is_ok_and(|existing| existing == contents) {
+        log::info!("Plugin at {} is already up to date", plugin_path.display());
+        return Ok(());
+    }
+
     log::debug!("Writing plugin to {}", plugin_path.display());
-
     let mut file = BufWriter::new(File::create(&plugin_path)?);
-
-    let session = initialize_plugin()?;
-    let tree = session.tree();
-    let root_id = tree.get_root_id();
-
-    rbx_binary::to_writer(&mut file, tree.inner(), &[root_id])?;
+    file.write_all(&contents)?;
+    file.flush()?;
     log::info!("Installed plugin to {}", plugin_path.display());
 
     Ok(())
@@ -201,4 +216,16 @@ fn uninstall_plugin() -> anyhow::Result<()> {
 #[test]
 fn plugin_initialize() {
     let _ = initialize_plugin().unwrap();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // `install_plugin` skips rewriting an identical file, which only works if
+    // building the plugin twice produces the same bytes.
+    #[test]
+    fn plugin_contents_are_deterministic() {
+        assert_eq!(plugin_contents().unwrap(), plugin_contents().unwrap());
+    }
 }
