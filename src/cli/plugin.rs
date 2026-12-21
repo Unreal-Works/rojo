@@ -63,9 +63,8 @@ fn initialize_plugin() -> anyhow::Result<ServeSession> {
 
 fn locate_plugins_folder() -> anyhow::Result<PathBuf> {
     if cfg!(target_os = "linux") && is_wsl() {
-        return locate_wsl_plugins_folder().context(
-            "detected WSL, but could not locate Windows host Roblox Plugins folder",
-        );
+        return locate_wsl_plugins_folder()
+            .context("detected WSL, but could not locate Windows host Roblox Plugins folder");
     }
 
     let studio = RobloxStudio::locate()?;
@@ -185,7 +184,7 @@ fn install_plugin() -> anyhow::Result<()> {
     // any active sync session in every open Studio. Skip identical rewrites so
     // repeated installs (evi installs on every `evi dev` launch) are harmless.
     if fs::read(&plugin_path).is_ok_and(|existing| existing == contents) {
-        log::info!("Plugin at {} is already up to date", plugin_path.display());
+        log::debug!("Plugin at {} is already up to date", plugin_path.display());
         return Ok(());
     }
 
