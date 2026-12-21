@@ -98,7 +98,7 @@ impl SyncbackCommand {
         }
 
         let syncback_timer = Instant::now();
-        eprintln!("Beginning syncback...");
+        log::info!("Beginning syncback...");
         let snapshot = syncback_loop(
             session_old.vfs(),
             &mut dom_old,
@@ -117,7 +117,7 @@ impl SyncbackCommand {
 
         if !self.dry_run {
             if !self.non_interactive {
-                eprintln!(
+                log::info!(
                     "Would write {} files/folders and remove {} files/folders.",
                     snapshot.added_paths().len(),
                     snapshot.removed_paths().len()
@@ -128,20 +128,20 @@ impl SyncbackCommand {
                 io::stdin().read_line(&mut line)?;
                 line = line.trim().to_lowercase();
                 if line != "y" {
-                    eprintln!("Aborting due to user input!");
+                    log::info!("Aborting due to user input!");
                     return Ok(());
                 }
             }
-            eprintln!("Writing to the file system...");
+            log::info!("Writing to the file system...");
             snapshot.write_to_vfs(base_path, session_old.vfs())?;
-            eprintln!("Finished syncback.")
+            log::info!("Finished syncback.");
         } else {
-            eprintln!(
+            log::info!(
                 "Would write {} files/folders and remove {} files/folders.",
                 snapshot.added_paths().len(),
                 snapshot.removed_paths().len()
             );
-            eprintln!("Aborting before writing to file system due to `--dry-run`");
+            log::info!("Aborting before writing to file system due to `--dry-run`");
         }
 
         // It is potentially prohibitively expensive to drop a ServeSession,

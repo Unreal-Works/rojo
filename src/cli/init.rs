@@ -57,7 +57,7 @@ impl InitCommand {
             name: project_name.to_owned(),
         };
 
-        println!(
+        log::info!(
             "Creating new {:?} project '{}'",
             self.kind, project_params.name
         );
@@ -108,7 +108,7 @@ impl InitCommand {
             }
         }
 
-        println!("Created project successfully.");
+        log::info!("Created project successfully.");
 
         Ok(())
     }

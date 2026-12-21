@@ -253,7 +253,7 @@ fn write_sourcemap(
         serde_json::to_writer(&mut file, &root_node)?;
         file.flush()?;
 
-        println!("Created sourcemap at {}", output_path.display());
+        log::info!("Created sourcemap at {}", output_path.display());
     } else {
         let output = serde_json::to_string(&root_node)?;
         println!("{}", output);

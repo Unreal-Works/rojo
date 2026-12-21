@@ -161,7 +161,7 @@ fn write_model(
     output: &Path,
     output_kind: OutputKind,
 ) -> anyhow::Result<()> {
-    println!("Building project '{}'", session.project_name());
+    log::info!("Building project '{}'", session.project_name());
 
     let tree = session.tree();
     let root_id = tree.get_root_id();
@@ -202,7 +202,7 @@ fn write_model(
         .file_name()
         .and_then(|name| name.to_str())
         .unwrap_or("<invalid utf-8>");
-    println!("Built project to {}", filename);
+    log::info!("Built project to {}", filename);
 
     Ok(())
 }
