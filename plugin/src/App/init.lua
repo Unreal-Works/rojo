@@ -194,6 +194,7 @@ function App:willUnmount()
 	if self.stopWatchingEviLaunch then
 		self.stopWatchingEviLaunch()
 	end
+	self:stopEviReconnect()
 	self:endSession()
 
 	self.waypointConnection:Disconnect()
@@ -473,6 +474,35 @@ function App:tryAutoReconnect()
 		end)
 end
 
+function App:stopEviReconnect()
+	if self.stopWatchingEviReconnect then
+		self.stopWatchingEviReconnect()
+		self.stopWatchingEviReconnect = nil
+	end
+end
+
+function App:watchEviReconnect(ticket: EviLaunch.Ticket)
+	self:stopEviReconnect()
+	Log.trace("Lost connection to evi dev server at {}:{}, waiting to reconnect", ticket.host, ticket.port)
+
+	self.stopWatchingEviReconnect = EviLaunch.watchReconnect(ticket, function()
+		self.stopWatchingEviReconnect = nil
+		if self.serveSession ~= nil then
+			Log.trace("Already in a session, skipping evi auto-reconnect")
+			return
+		end
+
+		Log.trace("Reclaimed evi dev server at {}:{}, reconnecting", ticket.host, ticket.port)
+		self.setHost(ticket.host)
+		self.setPort(ticket.port)
+		self:startSession()
+	end, function(reason)
+		self.stopWatchingEviReconnect = nil
+		self.eviLaunchTicket = nil
+		Log.trace("Stopped waiting to reconnect to evi dev server: {}", reason)
+	end)
+end
+
 function App:connectEviLaunch(ticket: EviLaunch.Ticket)
 	Log.trace("Found evi launch stamp for {}:{}, claiming dev server", ticket.host, ticket.port)
 
@@ -483,6 +513,7 @@ function App:connectEviLaunch(ticket: EviLaunch.Ticket)
 				return false
 			end
 
+			self.eviLaunchTicket = ticket
 			self.setHost(ticket.host)
 			self.setPort(ticket.port)
 			self:startSession()
@@ -665,6 +696,8 @@ function App:useRunningConnectionInfo()
 end
 
 function App:startSession()
+	self:stopEviReconnect()
+
 	local claimedLock, priorOwner = self:claimSyncLock()
 	if not claimedLock then
 		local msg = string.format("Could not sync because user '%s' is already syncing", tostring(priorOwner))
@@ -734,6 +767,8 @@ function App:startSession()
 		end)
 	end)
 
+	local sessionWasConnected = false
+
 	serveSession:onStatusChanged(function(status, details)
 		if status == ServeSession.Status.Connecting then
 			if self.dismissSyncReminder then
@@ -749,6 +784,7 @@ function App:startSession()
 				text = "Connecting to session...",
 			})
 		elseif status == ServeSession.Status.Connected then
+			sessionWasConnected = true
 			self.knownProjects[details] = true
 			self:setPriorSyncInfo(host, port, details)
 			self:setRunningConnectionInfo(baseUrl)
@@ -789,6 +825,15 @@ function App:startSession()
 					text = tostring(details),
 					timeout = 10,
 				})
+
+				if
+					sessionWasConnected
+					and self.eviLaunchTicket ~= nil
+					and type(details) == "string"
+					and string.find(details, "^WebSocket ") ~= nil
+				then
+					self:watchEviReconnect(self.eviLaunchTicket)
+				end
 			else
 				self:setState({
 					appStatus = AppStatus.NotConnected,
@@ -894,6 +939,9 @@ function App:startSession()
 end
 
 function App:endSession()
+	self:stopEviReconnect()
+	self.eviLaunchTicket = nil
+
 	if self.serveSession == nil then
 		return
 	end

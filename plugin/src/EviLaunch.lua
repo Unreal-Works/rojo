@@ -27,6 +27,8 @@ local PAYLOAD_VERSION = 1
 -- cover transient failures such as WSL's localhost forwarding warming up.
 local MAX_ATTEMPTS = 5
 local RETRY_DELAY_SECONDS = 1
+local RECONNECT_FAST_WINDOW_SECONDS = 120
+local RECONNECT_SLOW_DELAY_SECONDS = 2
 
 local CLAIM_ID = HttpService:GenerateGUID(false)
 
@@ -132,42 +134,130 @@ local function isTransient(err): boolean
 	return type(err) == "table" and (err.type == Http.Error.Kind.ConnectFailed or err.type == Http.Error.Kind.Timeout)
 end
 
---[[
-	Asks the dev server named in the ticket to bind this launch to this
-	plugin load. Resolves when the server accepts, and rejects with a reason
-	otherwise.
-]]
-function EviLaunch.claim(ticket: Ticket)
+local function claimOnce(ticket: Ticket)
 	local url = string.format("http://%s:%s/evi/launch/claim", ticket.host, ticket.port)
 	local body = Http.msgpackEncode({
 		token = ticket.token,
 		claimId = CLAIM_ID,
 	})
 
+	return Http.post(url, body)
+		:andThen(function(response)
+			local ok, decoded = pcall(response.msgpack, response)
+			if not ok or type(decoded) ~= "table" then
+				return Promise.reject({
+					transient = false,
+					message = "the server's launch claim response was not understood",
+				})
+			end
+			if decoded.ok ~= true then
+				return Promise.reject({
+					transient = false,
+					message = decoded.reason or "the dev server rejected this Studio instance",
+				})
+			end
+			return nil
+		end)
+		:catch(function(err)
+			if type(err) == "table" and type(err.transient) == "boolean" then
+				return Promise.reject(err)
+			end
+			return Promise.reject({
+				transient = isTransient(err),
+				message = tostring(err),
+			})
+		end)
+end
+
+--[[
+	Asks the dev server named in the ticket to bind this launch to this
+	plugin load. Resolves when the server accepts, and rejects with a reason
+	otherwise.
+]]
+function EviLaunch.claim(ticket: Ticket)
 	local function attempt(attemptNumber: number)
-		return Http.post(url, body)
-			:andThen(function(response)
-				local ok, decoded = pcall(response.msgpack, response)
-				if not ok or type(decoded) ~= "table" then
-					return Promise.reject("the server's launch claim response was not understood")
-				end
-				if decoded.ok ~= true then
-					return Promise.reject(decoded.reason or "the dev server rejected this Studio instance")
-				end
-				return nil
-			end)
-			:catch(function(err)
-				if isTransient(err) and attemptNumber < MAX_ATTEMPTS then
-					Log.trace("evi launch claim attempt {} failed, retrying: {}", attemptNumber, tostring(err))
-					return Promise.delay(RETRY_DELAY_SECONDS):andThen(function()
-						return attempt(attemptNumber + 1)
-					end)
-				end
-				return Promise.reject(tostring(err))
-			end)
+		return claimOnce(ticket):catch(function(err)
+			if err.transient and attemptNumber < MAX_ATTEMPTS then
+				Log.trace("evi launch claim attempt {} failed, retrying: {}", attemptNumber, err.message)
+				return Promise.delay(RETRY_DELAY_SECONDS):andThen(function()
+					return attempt(attemptNumber + 1)
+				end)
+			end
+			return Promise.reject(err.message)
+		end)
 	end
 
 	return attempt(1)
+end
+
+--[[
+	Polls until the evi dev server restarts and accepts this Studio's saved
+	launch ticket again, or rejects it outright. Calls `onClaimed` when the
+	server accepts, or `onRejected` with a reason when the server refuses.
+	Returns a function that cancels polling.
+]]
+function EviLaunch.watchReconnect(ticket: Ticket, onClaimed: () -> (), onRejected: (string) -> ()): () -> ()
+	local stopped = false
+	local startedAt = os.clock()
+	local retryThread = nil
+	local activeRequest = nil
+
+	local function stop()
+		if stopped then
+			return
+		end
+		stopped = true
+		if retryThread and coroutine.running() ~= retryThread then
+			task.cancel(retryThread)
+		end
+		retryThread = nil
+		if activeRequest then
+			activeRequest:cancel()
+			activeRequest = nil
+		end
+	end
+
+	local function schedule()
+		if stopped then
+			return
+		end
+		local elapsed = os.clock() - startedAt
+		local delaySeconds = if elapsed < RECONNECT_FAST_WINDOW_SECONDS
+			then RETRY_DELAY_SECONDS
+			else RECONNECT_SLOW_DELAY_SECONDS
+
+		retryThread = task.delay(delaySeconds, function()
+			retryThread = nil
+			if stopped then
+				return
+			end
+
+			activeRequest = claimOnce(ticket)
+				:andThen(function()
+					activeRequest = nil
+					if stopped then
+						return
+					end
+					stop()
+					onClaimed()
+				end)
+				:catch(function(err)
+					activeRequest = nil
+					if stopped then
+						return
+					end
+					if err.transient then
+						schedule()
+					else
+						stop()
+						onRejected(err.message)
+					end
+				end)
+		end)
+	end
+
+	schedule()
+	return stop
 end
 
 return EviLaunch
