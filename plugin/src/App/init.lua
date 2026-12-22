@@ -966,6 +966,7 @@ end
 
 function App:render()
 	local pluginName = "Rojo " .. Version.display(Config.version)
+	local pluginDisplayName = pluginName .. " (evi)"
 
 	local function createPageElement(appStatus, additionalProps)
 		additionalProps = additionalProps or {}
@@ -985,7 +986,7 @@ function App:render()
 			tooltip = e(Tooltip.Provider, nil, {
 				gui = e(StudioPluginGui, {
 					id = pluginName,
-					title = pluginName,
+					title = pluginDisplayName,
 					active = self.state.guiEnabled,
 					isEphemeral = false,
 
@@ -1151,11 +1152,11 @@ function App:render()
 			}),
 
 			toolbar = e(StudioToolbar, {
-				name = pluginName,
+				name = pluginDisplayName,
 			}, {
 				button = e(StudioToggleButton, {
 					name = "Rojo",
-					tooltip = "Show or hide the Rojo panel",
+					tooltip = "Show or hide the Rojo (evi) panel",
 					icon = self.state.toolbarIcon,
 					active = self.state.guiEnabled,
 					enabled = true,

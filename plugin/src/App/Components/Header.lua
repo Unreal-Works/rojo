@@ -11,6 +11,7 @@ local Version = require(Plugin.Version)
 
 local Tooltip = require(Plugin.App.Components.Tooltip)
 local SlicedImage = require(script.Parent.SlicedImage)
+local Tag = require(script.Parent.Tag)
 
 local e = Roact.createElement
 
@@ -73,6 +74,28 @@ local function VersionIndicator(props)
 	end)
 end
 
+local function EviWatermark(props)
+	return Theme.with(function(theme)
+		return e("Frame", {
+			LayoutOrder = props.layoutOrder,
+			Size = UDim2.new(0, 0, 0, theme.TextSize.Medium),
+			BackgroundTransparency = 1,
+			AutomaticSize = Enum.AutomaticSize.X,
+		}, {
+			Badge = e(Tag, {
+				text = "evi",
+				color = theme.SubTextColor,
+				transparency = props.transparency,
+			}),
+
+			Tip = e(Tooltip.Trigger, {
+				text = "Companion plugin managed by evi",
+				delay = 0.1,
+			}),
+		})
+	end)
+end
+
 local function Header(props)
 	return Theme.with(function(theme)
 		return e("Frame", {
@@ -96,11 +119,16 @@ local function Header(props)
 				layoutOrder = 2,
 			}),
 
+			EviWatermark = e(EviWatermark, {
+				transparency = props.transparency,
+				layoutOrder = 3,
+			}),
+
 			Layout = e("UIListLayout", {
 				VerticalAlignment = Enum.VerticalAlignment.Center,
 				FillDirection = Enum.FillDirection.Horizontal,
 				SortOrder = Enum.SortOrder.LayoutOrder,
-				Padding = UDim.new(0, 15),
+				Padding = UDim.new(0, 8),
 			}),
 		})
 	end)
