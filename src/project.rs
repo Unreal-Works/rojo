@@ -298,7 +298,7 @@ impl Project {
         )?)
     }
 
-    pub(crate) fn load_initial_project(vfs: &Vfs, path: &Path) -> Result<Self, ProjectError> {
+    pub fn load_initial_project(vfs: &Vfs, path: &Path) -> Result<Self, ProjectError> {
         if Self::is_project_file(path) {
             Self::load_exact(vfs, path, None)
         } else {

@@ -69,6 +69,10 @@ impl RojoTree {
         &self.inner
     }
 
+    pub fn into_inner(self) -> WeakDom {
+        self.inner
+    }
+
     pub fn get_root_id(&self) -> Ref {
         self.inner.root_ref()
     }
