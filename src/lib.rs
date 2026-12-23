@@ -30,11 +30,12 @@ mod web;
 pub use memofs;
 pub use project::*;
 pub use rojo_ref::*;
-pub use serve_session::ServeSession;
+pub use serve_session::{ServeSession, TreeHook};
 pub use session_id::SessionId;
 pub use snapshot::{
-    InstanceContext, InstanceMetadata, InstanceSnapshot, InstanceWithMeta, InstanceWithMetaMut,
-    RojoDescendants, RojoTree,
+    apply_patch_set, AppliedPatchSet, InstanceContext, InstanceMetadata, InstanceSnapshot,
+    InstanceWithMeta, InstanceWithMetaMut, PatchAdd, PatchSet, PatchUpdate, RojoDescendants,
+    RojoTree,
 };
 pub use snapshot_middleware::{snapshot_from_vfs, Middleware, ScriptType};
 pub use syncback::{

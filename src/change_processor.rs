@@ -10,6 +10,7 @@ use std::{
 
 use crate::{
     message_queue::MessageQueue,
+    serve_session::TreeHook,
     snapshot::{
         apply_patch_set, compute_patch_set, AppliedPatchSet, InstigatingSource, PatchSet, RojoTree,
     },
@@ -51,6 +52,7 @@ impl ChangeProcessor {
         vfs: Arc<Vfs>,
         message_queue: Arc<MessageQueue<AppliedPatchSet>>,
         tree_mutation_receiver: Receiver<PatchSet>,
+        tree_hook: Option<TreeHook>,
     ) -> Self {
         let (shutdown_sender, shutdown_receiver) = crossbeam_channel::bounded(1);
         let vfs_receiver = vfs.event_receiver();
@@ -58,6 +60,7 @@ impl ChangeProcessor {
             tree,
             vfs,
             message_queue,
+            tree_hook,
         };
 
         let job_thread = jod_thread::Builder::new()
@@ -111,6 +114,10 @@ struct JobThreadContext {
     /// Whenever changes are applied to the DOM, we should push those changes
     /// into this message queue to inform any connected clients.
     message_queue: Arc<MessageQueue<AppliedPatchSet>>,
+
+    /// Optional hook run after VFS patches are applied to keep synthetic
+    /// instances in sync with the tree.
+    tree_hook: Option<TreeHook>,
 }
 
 impl JobThreadContext {
@@ -150,6 +157,16 @@ impl JobThreadContext {
             if let Some(patch) = compute_and_apply_changes(&mut tree, &self.vfs, id) {
                 if !patch.is_empty() {
                     applied_patches.push(patch);
+                }
+            }
+        }
+
+        if !applied_patches.is_empty() {
+            if let Some(hook) = &self.tree_hook {
+                if let Some(patch) = hook(&mut tree) {
+                    if !patch.is_empty() {
+                        applied_patches.push(patch);
+                    }
                 }
             }
         }
@@ -425,6 +442,7 @@ mod test {
             tree: Arc::new(Mutex::new(tree)),
             vfs,
             message_queue: Default::default(),
+            tree_hook: None,
         })
     }
 

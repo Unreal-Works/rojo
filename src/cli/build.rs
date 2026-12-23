@@ -11,7 +11,7 @@ use memofs::Vfs;
 use roblox_install::RobloxStudio;
 use tokio::runtime::Runtime;
 
-use crate::serve_session::ServeSession;
+use crate::serve_session::{ServeSession, TreeHook};
 
 use super::resolve_path;
 
@@ -46,6 +46,10 @@ pub struct BuildCommand {
 
 impl BuildCommand {
     pub fn run(self) -> anyhow::Result<()> {
+        self.run_with_hook(None)
+    }
+
+    pub fn run_with_hook(self, tree_hook: Option<TreeHook>) -> anyhow::Result<()> {
         let (output_path, output_kind) = match (self.output, self.plugin) {
             (None, None) => {
                 BuildCommand::command()
@@ -81,7 +85,7 @@ impl BuildCommand {
         let vfs = Vfs::new_default()?;
         vfs.set_watch_enabled(self.watch);
 
-        let session = ServeSession::new(vfs, project_path)?;
+        let session = ServeSession::new_with_hook(vfs, project_path, tree_hook)?;
         let mut cursor = session.message_queue().cursor();
 
         write_model(&session, &output_path, output_kind)?;

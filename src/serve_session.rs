@@ -87,6 +87,10 @@ pub struct ServeSession {
     tree_mutation_sender: Sender<PatchSet>,
 }
 
+/// Hook called on the RojoTree after the initial snapshot and after any VFS
+/// change applies patches to the tree.
+pub type TreeHook = Arc<dyn Fn(&mut RojoTree) -> Option<AppliedPatchSet> + Send + Sync>;
+
 impl ServeSession {
     /// Start a new serve session from the given in-memory filesystem and start
     /// path.
@@ -95,6 +99,16 @@ impl ServeSession {
     /// currently loaded from the filesystem directly instead of through the
     /// in-memory filesystem layer.
     pub fn new<P: AsRef<Path>>(vfs: Vfs, start_path: P) -> Result<Self, ServeSessionError> {
+        Self::new_with_hook(vfs, start_path, None)
+    }
+
+    /// Start a new serve session with an optional hook that can inject or
+    /// update synthetic instances in the tree.
+    pub fn new_with_hook<P: AsRef<Path>>(
+        vfs: Vfs,
+        start_path: P,
+        tree_hook: Option<TreeHook>,
+    ) -> Result<Self, ServeSessionError> {
         let start_time = Instant::now();
         let start_path = vfs.canonicalize(start_path.as_ref())?;
         let start_path = start_path.as_path();
@@ -119,6 +133,10 @@ impl ServeSession {
         log::trace!("Applying initial patch set");
         apply_patch_set(&mut tree, patch_set);
 
+        if let Some(hook) = &tree_hook {
+            let _ = hook(&mut tree);
+        }
+
         let session_id = SessionId::new();
         let message_queue = MessageQueue::new();
 
@@ -134,6 +152,7 @@ impl ServeSession {
             Arc::clone(&vfs),
             Arc::clone(&message_queue),
             tree_mutation_receiver,
+            tree_hook,
         );
 
         Ok(Self {

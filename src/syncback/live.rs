@@ -178,6 +178,12 @@ pub fn syncback_live_instance(
     let mut fs_snapshot = FsSnapshot::new();
 
     while let Some(snapshot) = queue.pop() {
+        if let Some(old_ref) = snapshot.old {
+            let old_inst = old_tree.get_instance(old_ref).unwrap();
+            if resolve_source_path(old_inst).is_none() {
+                continue;
+            }
+        }
         let current_inst_path = snapshot.get_new_inst_path(snapshot.new);
         if !is_valid_path(&ignore_patterns, project_path, &snapshot.path) {
             continue;

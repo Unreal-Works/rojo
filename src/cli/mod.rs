@@ -16,6 +16,8 @@ use anyhow::Context;
 use clap::Parser;
 use thiserror::Error;
 
+use crate::serve_session::TreeHook;
+
 pub use self::build::BuildCommand;
 pub use self::doc::DocCommand;
 pub use self::fmt_project::FmtProjectCommand;
@@ -44,8 +46,16 @@ impl Options {
         I: IntoIterator<Item = T>,
         T: Into<std::ffi::OsString> + Clone,
     {
+        Self::run_from_args_with_hook(args, None)
+    }
+
+    pub fn run_from_args_with_hook<I, T>(args: I, tree_hook: Option<TreeHook>) -> anyhow::Result<()>
+    where
+        I: IntoIterator<Item = T>,
+        T: Into<std::ffi::OsString> + Clone,
+    {
         match Self::try_parse_from(args) {
-            Ok(options) => options.run(),
+            Ok(options) => options.run_with_hook(tree_hook),
             Err(err) => {
                 if !err.use_stderr() {
                     print!("{err}");
@@ -58,10 +68,14 @@ impl Options {
     }
 
     pub fn run(self) -> anyhow::Result<()> {
+        self.run_with_hook(None)
+    }
+
+    pub fn run_with_hook(self, tree_hook: Option<TreeHook>) -> anyhow::Result<()> {
         match self.subcommand {
             Subcommand::Init(subcommand) => subcommand.run(),
             Subcommand::Serve(subcommand) => subcommand.run(self.global),
-            Subcommand::Build(subcommand) => subcommand.run(),
+            Subcommand::Build(subcommand) => subcommand.run_with_hook(tree_hook),
             Subcommand::Upload(subcommand) => subcommand.run(),
             Subcommand::Sourcemap(subcommand) => subcommand.run(),
             Subcommand::FmtProject(subcommand) => subcommand.run(),
