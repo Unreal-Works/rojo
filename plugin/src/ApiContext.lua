@@ -330,6 +330,19 @@ function ApiContext:refPatch(ids: { string })
 		end)
 end
 
+function ApiContext:url()
+	return self.__baseUrl
+end
+
+-- Resolves to the Studio side of the project's evi plugins, which are left out
+-- when `version` is still the newest.
+function ApiContext:eviPlugins(version: string?)
+	local url = ("%s/evi/plugins"):format(self.__baseUrl)
+	local requestBody = Http.msgpackEncode({ version = version or "" })
+
+	return Http.post(url, requestBody):andThen(rejectFailedRequests):andThen(Http.Response.msgpack)
+end
+
 function ApiContext:eviSyncbackInstance(payload)
 	local url = ("%s/evi/syncback/instance"):format(self.__baseUrl)
 	local requestBody = Http.msgpackEncode({

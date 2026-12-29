@@ -43,4 +43,4 @@ pub use syncback::{
     LiveSyncbackRequest, SyncbackData, SyncbackSnapshot,
 };
 pub use web::interface as web_api;
-pub use web::{EviHandler, EviHook, LiveServer};
+pub use web::{EviHandler, EviHook, EviRequest, EviResponse, EviRouter, LiveServer};

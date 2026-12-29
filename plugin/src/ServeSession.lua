@@ -13,6 +13,7 @@ local Timer = require(script.Parent.Timer)
 
 local ChangeBatcher = require(script.Parent.ChangeBatcher)
 local encodePatchUpdate = require(script.Parent.ChangeBatcher.encodePatchUpdate)
+local EviPlugins = require(script.Parent.EviPlugins)
 local EviSyncback = require(script.Parent.EviSyncback)
 local InstanceMap = require(script.Parent.InstanceMap)
 local PatchSet = require(script.Parent.PatchSet)
@@ -87,6 +88,7 @@ function ServeSession.new(options)
 	local changeBatcher = ChangeBatcher.new(instanceMap, onChangesFlushed)
 	local reconciler = Reconciler.new(instanceMap)
 	local eviSyncback = EviSyncback.new(options.apiContext, instanceMap)
+	local eviPlugins = EviPlugins.new(options.apiContext)
 
 	local connections = {
 		-- Supports the 'Open Script in External Editor' functionality
@@ -198,6 +200,7 @@ function ServeSession.new(options)
 		__instanceMap = instanceMap,
 		__changeBatcher = changeBatcher,
 		__eviSyncback = eviSyncback,
+		__eviPlugins = eviPlugins,
 		__statusChangedCallback = nil,
 		__connections = connections,
 		__precommitCallbacks = {},
@@ -298,6 +301,9 @@ function ServeSession:start()
 
 				if Settings:get("eviSyncback") or serverInfo.eviSyncback then
 					self.__eviSyncback:start()
+				end
+				if serverInfo.eviPlugins then
+					self.__eviPlugins:start()
 				end
 
 				return self.__apiContext:connectWebSocket({
@@ -676,6 +682,7 @@ function ServeSession:__stopInternal(err)
 	self:__setStatus(Status.Disconnected, err)
 	self.__apiContext:disconnect()
 	self.__eviSyncback:stop()
+	self.__eviPlugins:stop()
 	self.__instanceMap:stop()
 	self.__changeBatcher:stop()
 

@@ -13,7 +13,9 @@ mod ui;
 mod util;
 
 use std::convert::Infallible;
+use std::future::Future;
 use std::net::SocketAddr;
+use std::pin::Pin;
 use std::sync::Arc;
 
 use anyhow::Context;
@@ -33,11 +35,87 @@ use crate::serve_session::ServeSession;
 pub type EviHandler =
     Arc<dyn Fn(&ServeSession, &str, &[u8]) -> Option<(u16, Vec<u8>)> + Send + Sync>;
 
+/// A request that Rojo has no answer for, passed on to the project's evi plugins.
+#[derive(Debug, Clone)]
+pub struct EviRequest {
+    pub method: String,
+    /// Still percent-encoded.
+    pub path: String,
+    pub query: Option<String>,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct EviResponse {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+}
+
+/// Answers requests for evi plugins, or returns `None` for ones that no plugin
+/// is waiting for.
+pub type EviRouter = Arc<
+    dyn Fn(EviRequest) -> Option<Pin<Box<dyn Future<Output = EviResponse> + Send>>> + Send + Sync,
+>;
+
 /// Optional hooks registered by evi when embedding Rojo's live server directly.
 #[derive(Clone, Default)]
 pub struct EviHook {
     pub syncback: bool,
     pub handler: Option<EviHandler>,
+    pub router: Option<EviRouter>,
+}
+
+/// Lets evi's plugins answer a request. Gives it back when none of them does.
+async fn call_router(
+    router: &EviRouter,
+    req: Request<Body>,
+) -> Result<Response<Body>, Request<Body>> {
+    if origin::is_cross_site(&req) {
+        return Err(req);
+    }
+
+    let (parts, body) = req.into_parts();
+    let bytes = match body::to_bytes(body).await {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            return Ok(util::response(
+                StatusCode::BAD_REQUEST,
+                "text/plain",
+                "Could not read the request body",
+            ))
+        }
+    };
+    let headers = parts.headers.iter().map(|(name, value)| {
+        let value = String::from_utf8_lossy(value.as_bytes()).into_owned();
+        (name.as_str().to_owned(), value)
+    });
+    let request = EviRequest {
+        method: parts.method.to_string(),
+        path: parts.uri.path().to_owned(),
+        query: parts.uri.query().map(str::to_owned),
+        headers: headers.collect(),
+        body: bytes.to_vec(),
+    };
+
+    let Some(answer) = router(request) else {
+        return Err(Request::from_parts(parts, Body::from(bytes)));
+    };
+    let answer = answer.await;
+    let mut response = Response::builder().status(answer.status);
+    for (name, value) in &answer.headers {
+        response = response.header(name, value);
+    }
+    Ok(response
+        .body(Body::from(answer.body))
+        .unwrap_or_else(|err| {
+            util::response(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "text/plain",
+                format!("The plugin's response is not valid: {err}"),
+            )
+        }))
 }
 
 /// A user agent used for external requests sent via this module.
@@ -133,9 +211,16 @@ impl LiveServer {
 
                         if req.uri().path().starts_with("/api") {
                             Ok::<_, Infallible>(
-                                api::call(serve_session, remote_addr, req, evi_hook.syncback).await,
+                                api::call(serve_session, remote_addr, req, evi_hook).await,
                             )
                         } else {
+                            let req = match &evi_hook.router {
+                                Some(router) => match call_router(router, req).await {
+                                    Ok(response) => return Ok(response),
+                                    Err(req) => req,
+                                },
+                                None => req,
+                            };
                             Ok::<_, Infallible>(ui::call(serve_session, req).await)
                         }
                     }

@@ -167,6 +167,8 @@ pub struct ServerInfoResponse {
     pub root_instance_id: Ref,
     #[serde(default)]
     pub evi_syncback: bool,
+    #[serde(default)]
+    pub evi_plugins: bool,
 }
 
 /// Response body from /api/read/{id}
