@@ -159,7 +159,8 @@ fn query_windows_local_app_data() -> Option<PathBuf> {
     (!unix_path.is_empty()).then(|| PathBuf::from(unix_path))
 }
 
-fn plugin_contents() -> anyhow::Result<Vec<u8>> {
+/// The plugin as `rojo plugin install` writes it, for evi.
+pub fn plugin_contents() -> anyhow::Result<Vec<u8>> {
     let session = initialize_plugin()?;
     let tree = session.tree();
     let root_id = tree.get_root_id();
