@@ -23,6 +23,7 @@ use crate::{
         },
         origin::canonical,
         util::{deserialize_msgpack, msgpack, msgpack_ok, serialize_msgpack},
+        EviHook,
     },
     web_api::{
         InstanceUpdate, RefPatchRequest, RefPatchResponse, SerializeRequest, SerializeResponse,
@@ -33,9 +34,9 @@ pub async fn call(
     serve_session: Arc<ServeSession>,
     remote_addr: SocketAddr,
     mut request: Request<Body>,
-    evi_syncback: bool,
+    evi_hook: EviHook,
 ) -> Response<Body> {
-    let service = ApiService::new(serve_session, remote_addr, evi_syncback);
+    let service = ApiService::new(serve_session, remote_addr, evi_hook);
 
     match (request.method(), request.uri().path()) {
         (&Method::GET, "/api/rojo") => service.handle_api_rojo().await,
@@ -72,15 +73,19 @@ pub async fn call(
 pub struct ApiService {
     serve_session: Arc<ServeSession>,
     remote_addr: SocketAddr,
-    evi_syncback: bool,
+    evi_hook: EviHook,
 }
 
 impl ApiService {
-    pub fn new(serve_session: Arc<ServeSession>, remote_addr: SocketAddr, evi_syncback: bool) -> Self {
+    pub fn new(
+        serve_session: Arc<ServeSession>,
+        remote_addr: SocketAddr,
+        evi_hook: EviHook,
+    ) -> Self {
         ApiService {
             serve_session,
             remote_addr,
-            evi_syncback,
+            evi_hook,
         }
     }
 
@@ -99,7 +104,8 @@ impl ApiService {
             place_id: self.serve_session.place_id(),
             game_id: self.serve_session.game_id(),
             root_instance_id,
-            evi_syncback: self.evi_syncback,
+            evi_syncback: self.evi_hook.syncback,
+            evi_plugins: self.evi_hook.router.is_some(),
         })
     }
 

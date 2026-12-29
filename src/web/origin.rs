@@ -205,6 +205,20 @@ pub fn check_request_origin(
     None
 }
 
+/// Returns whether a browser sent the request for a page of another site.
+///
+/// Browsers leave out `Origin` for simple requests, such as the `src` of an
+/// image, so [`check_request_origin`] lets those through. That is fine for
+/// Rojo's own API, whose GET routes don't change anything, but project code
+/// behind evi's routes may. Every current browser sends `Sec-Fetch-Site` to
+/// localhost, and nothing else does.
+pub fn is_cross_site(request: &Request<Body>) -> bool {
+    request
+        .headers()
+        .get("sec-fetch-site")
+        .is_some_and(|site| site != "same-origin" && site != "none")
+}
+
 /// Normalizes a host literal for parsing/comparison: strips the surrounding
 /// brackets from an IPv6 literal (e.g. `[::1]`) and drops any IPv6 zone id (e.g.
 /// `fe80::1%eth0`), which `Ipv6Addr::from_str` would otherwise reject.
@@ -585,5 +599,26 @@ mod test {
                 "disabled allowlist for bind {bind} should accept any host"
             );
         }
+    }
+
+    #[test]
+    fn recognizes_requests_of_other_sites() {
+        assert!(is_cross_site(&request_with(&[(
+            "sec-fetch-site",
+            "cross-site"
+        )])));
+        // Another port of localhost.
+        assert!(is_cross_site(&request_with(&[(
+            "sec-fetch-site",
+            "same-site"
+        )])));
+        assert!(!is_cross_site(&request_with(&[(
+            "sec-fetch-site",
+            "same-origin"
+        )])));
+        // The address bar.
+        assert!(!is_cross_site(&request_with(&[("sec-fetch-site", "none")])));
+        // Roblox Studio.
+        assert!(!is_cross_site(&request_with(&[])));
     }
 }
