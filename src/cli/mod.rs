@@ -22,7 +22,7 @@ pub use self::build::BuildCommand;
 pub use self::doc::DocCommand;
 pub use self::fmt_project::FmtProjectCommand;
 pub use self::init::{InitCommand, InitKind};
-pub use self::plugin::{PluginCommand, PluginSubcommand};
+pub use self::plugin::{plugin_contents, PluginCommand, PluginSubcommand};
 pub use self::serve::ServeCommand;
 pub use self::sourcemap::SourcemapCommand;
 pub use self::syncback::SyncbackCommand;
